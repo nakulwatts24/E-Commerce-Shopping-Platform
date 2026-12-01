@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+        <title>ShopNest – Online Store</title>
+        <meta name="description" content="Shop 240 products across electronics, fashion, home, beauty, sports, books and more at ShopNest.">
+        <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛍️</text></svg>">
+        <link rel="stylesheet" href="styles.css">
+    </head>
+    <body>
+        <div class="bar">
+            Free delivery above ₹499 · Use code <b>SAVE10</b> for 10% off
+        </div>
+
+        <header>
+            <div class="w hd">
+                <a class="logo" href="#/">ShopNest</a>
+
+                <form class="sr" onsubmit="return hs(event)">
+                    <input id="hq" placeholder="Search products, brands, tags…" aria-label="Search">
+                    <button class="btn">Search</button>
+                </form>
+
+                <div class="nav">
+                    <a class="ib" href="#/orders">Orders</a>
+                    <a class="ib" href="#/account">Account</a>
+                    <a class="ib" href="#/wishlist">Wishlist<b id="wc">0</b></a>
+                    <a class="ib" href="#/cart">Cart<b id="cc">0</b></a>
+                </div>
+            </div>
+        </header>
+
+        <main class="w" id="app"></main>
+
+        <footer>
+            <div class="w c">
+                <div>
+                    <b>ShopNest</b>
+                    <p>Discover 240 products across 12 categories, with easy browsing and a simple checkout.</p>
+                </div>
+
+                <div>
+                    <b>Shop</b>
+                    <a href="#/shop">All products</a>
+                    <a href="#/wishlist">Wishlist</a>
+                    <a href="#/cart">Cart</a>
+                </div>
+
+                <div>
+                    <b>Help</b>
+                    <a href="#/orders">Track orders</a>
+                    <a onclick="toast('Email: support@shopnest.demo')">Contact</a>
+                </div>
+            </div>
+        </footer>
+
+        <div id="t"></div>
+
+        <script src="data.js"></script>
+        <script src="app.js"></script>
+    </body>
+</html>
