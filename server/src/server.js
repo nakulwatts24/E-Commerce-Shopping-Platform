@@ -12,6 +12,7 @@ const path = require('path');
 const Razorpay = require('razorpay');
 const PDFDocument = require('pdfkit');
 const nodemailer = require('nodemailer');
+const { OAuth2Client } = require('google-auth-library');
 
 const { User, Product, Order, Webhook, Review } = require('./models');
 const { connectDatabase } = require('./database');
@@ -20,6 +21,7 @@ const app = express();
 const PORT = process.env.PORT || 4000;
 const ACCESS = process.env.JWT_ACCESS_SECRET;
 const REFRESH = process.env.JWT_REFRESH_SECRET;
+const googleAuth = new OAuth2Client();
 
 if (!process.env.MONGODB_URI || !ACCESS || !REFRESH) {
   console.error(
@@ -32,17 +34,28 @@ app.disable('x-powered-by');
 
 app.use(
   helmet({
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     contentSecurityPolicy: {
       directives: {
-  scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
+  scriptSrc: [
+    "'self'",
+    'https://checkout.razorpay.com',
+    'https://accounts.google.com',
+  ],
   scriptSrcAttr: ["'unsafe-inline'"],
   styleSrcAttr: ["'unsafe-inline'"],
   frameSrc: [
     "'self'",
     'https://api.razorpay.com',
     'https://checkout.razorpay.com',
+    'https://accounts.google.com',
   ],
-  connectSrc: ["'self'", 'https://api.razorpay.com'],
+  connectSrc: [
+    "'self'",
+    'https://api.razorpay.com',
+    'https://accounts.google.com',
+    'https://www.googleapis.com',
+  ],
 },
     },
   })
@@ -51,7 +64,9 @@ app.use(
 app.use(
   cors({
     origin: (process.env.CORS_ORIGINS ||
-      'http://localhost:5173,http://127.0.0.1:5500').split(','),
+      'http://localhost:4000,http://localhost:5173,http://127.0.0.1:5500')
+      .split(',')
+      .map((origin) => origin.trim()),
     credentials: true,
   })
 );
@@ -95,41 +110,84 @@ const signAccess = (user) =>
 const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
 
 async function sendOrderReceipt(order) {
-  if (!process.env.SMTP_HOST || !process.env.MAIL_FROM) return;
+  const jobs = [];
 
-  try {
-    const customer = await User.findById(order.user).select('email name');
-    if (!customer) return;
-
-    const transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: +(process.env.SMTP_PORT || 587),
-      secure: process.env.SMTP_SECURE === 'true',
-      auth: process.env.SMTP_USER
-        ? {
-            user: process.env.SMTP_USER,
-            pass: process.env.SMTP_PASSWORD,
-          }
-        : undefined,
-    });
-
-    await transporter.sendMail({
-      from: process.env.MAIL_FROM,
-      to: customer.email,
-      subject: `ShopNest order confirmed · ${order.id}`,
-      text: `Hi ${customer.name},
-
-Your payment is confirmed and order ${order.id} is being prepared.
-
-${order.items.map((item) => `${item.name} × ${item.quantity}`).join('\n')}
-
-Total: ₹${order.total}
-
-Thank you for shopping with ShopNest.`,
-    });
-  } catch (error) {
-    console.error('Order confirmation email failed:', error.message);
+  if (process.env.SMTP_HOST && process.env.MAIL_FROM) {
+    jobs.push((async () => {
+      try {
+        const customer = await User.findById(order.user).select('email name');
+        if (!customer) return;
+        const transporter = nodemailer.createTransport({
+          host: process.env.SMTP_HOST,
+          port: +(process.env.SMTP_PORT || 587),
+          secure: process.env.SMTP_SECURE === 'true',
+          auth: process.env.SMTP_USER
+            ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
+            : undefined,
+        });
+        await transporter.sendMail({
+          from: process.env.MAIL_FROM,
+          to: customer.email,
+          subject: `ShopNest order confirmed · ${order.id}`,
+          text: `Hi ${customer.name},\n\nYour payment is confirmed and order ${order.id} is being prepared.\n\n${order.items.map((item) => `${item.name} × ${item.quantity}`).join('\n')}\n\nTotal: ₹${order.total}\n\nThank you for shopping with ShopNest.`,
+        });
+        console.log(`Order confirmation email submitted for ${order.id}`);
+      } catch (error) {
+        console.error('Order confirmation email failed:', error.message);
+      }
+    })());
+  } else {
+    console.warn('Order confirmation email skipped: configure SMTP_HOST and MAIL_FROM.');
   }
+
+  if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER) {
+    jobs.push((async () => {
+      try {
+        const rawPhone = String(order.address?.phone || '').trim();
+        const digits = rawPhone.replace(/\D/g, '');
+        const to = rawPhone.startsWith('+') ? `+${digits}` : digits.length === 10 ? `+91${digits}` : `+${digits}`;
+        const form = new URLSearchParams({
+          To: to,
+          From: process.env.TWILIO_FROM_NUMBER,
+          Body: `ShopNest: payment confirmed for order ${order.id}. Total ₹${order.total}. We’re preparing your order.`,
+        });
+        const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${process.env.TWILIO_ACCOUNT_SID}/Messages.json`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${Buffer.from(`${process.env.TWILIO_ACCOUNT_SID}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64')}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: form,
+        });
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}));
+          throw new Error(result.message || `Twilio returned ${response.status}`);
+        }
+        console.log(`Order confirmation SMS submitted for ${order.id}`);
+      } catch (error) {
+        console.error('Order confirmation SMS failed:', error.message);
+      }
+    })());
+  } else {
+    console.warn('Order confirmation SMS skipped: configure TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER.');
+  }
+
+  await Promise.all(jobs);
+}
+
+async function confirmPaidOrder(filter, paymentId, note) {
+  return Order.findOneAndUpdate(
+    { ...filter, status: 'created' },
+    {
+      $set: {
+        status: 'paid',
+        paymentStatus: 'paid',
+        providerPaymentId: paymentId,
+      },
+      $push: { timeline: { status: 'paid', note } },
+    },
+    { new: true }
+  );
 }
 
 const auth = asyncRoute(async (req, res, next) => {
@@ -162,6 +220,64 @@ const session = (user) => ({
 });
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
+
+app.post(
+  '/api/auth/google',
+  asyncRoute(async (req, res) => {
+    if (!process.env.GOOGLE_CLIENT_ID) {
+      return fail(res, 503, 'Google sign-in is not configured');
+    }
+
+    const credential = req.body?.credential;
+    if (!credential) return fail(res, 400, 'Google credential is required');
+
+    let payload;
+    try {
+      const ticket = await googleAuth.verifyIdToken({
+        idToken: credential,
+        audience: process.env.GOOGLE_CLIENT_ID,
+      });
+      payload = ticket.getPayload();
+    } catch {
+      return fail(res, 401, 'Google sign-in could not be verified');
+    }
+
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+      return fail(res, 401, 'Google account must have a verified email');
+    }
+
+    const email = payload.email.toLowerCase();
+    let user = await User.findOne({ googleId: payload.sub }).select('+refreshTokens');
+    let created = false;
+
+    if (!user) {
+      user = await User.findOne({ email }).select('+refreshTokens');
+      if (user?.googleId && user.googleId !== payload.sub) {
+        return fail(res, 409, 'This email is linked to a different Google account');
+      }
+      if (user) {
+        user.googleId = payload.sub;
+      } else {
+        user = new User({
+          name: payload.name || email.split('@')[0],
+          email,
+          googleId: payload.sub,
+          role: 'customer',
+        });
+        created = true;
+      }
+    }
+
+    const refreshToken = crypto.randomBytes(48).toString('hex');
+    user.refreshTokens.push({
+      hash: hash(refreshToken),
+      expiresAt: new Date(Date.now() + 30 * 864e5),
+    });
+    await user.save();
+
+    res.status(created ? 201 : 200).json({ ...session(user), refreshToken });
+  })
+);
 
 app.post(
   '/api/auth/register',
@@ -212,6 +328,7 @@ app.post(
 
     if (
       !user ||
+      !user.passwordHash ||
       !(await bcrypt.compare(req.body?.password || '', user.passwordHash))
     ) {
       return fail(res, 401, 'Invalid email or password');
@@ -778,22 +895,14 @@ app.post(
       return fail(res, 400, 'Invalid payment signature');
     }
 
-    let newlyPaid = false;
+    const paidOrder = await confirmPaidOrder(
+      { _id: order._id, user: req.user._id },
+      paymentId,
+      'Client signature verified; awaiting gateway webhook reconciliation'
+    );
 
-    if (order.status === 'created') {
-      order.status = 'paid';
-      order.paymentStatus = 'paid';
-      order.providerPaymentId = paymentId;
-      order.timeline.push({
-        status: 'paid',
-        note: 'Client signature verified; awaiting gateway webhook reconciliation',
-      });
-      await order.save();
-      newlyPaid = true;
-    }
-
-    if (newlyPaid) await sendOrderReceipt(order);
-    res.json(order);
+    if (paidOrder) await sendOrderReceipt(paidOrder);
+    res.json(paidOrder || (await Order.findById(order._id)));
   })
 );
 
@@ -857,19 +966,12 @@ app.post(
         payment?.order_id || body.payload?.order?.entity?.id;
 
       if (providerOrderId) {
-        const order = await Order.findOne({ providerOrderId });
-
-        if (order && order.status === 'created') {
-          order.status = 'paid';
-          order.paymentStatus = 'paid';
-          order.providerPaymentId = payment?.id;
-          order.timeline.push({
-            status: 'paid',
-            note: 'Confirmed by signature-verified Razorpay webhook',
-          });
-          await order.save();
-          await sendOrderReceipt(order);
-        }
+        const paidOrder = await confirmPaidOrder(
+          { providerOrderId },
+          payment?.id,
+          'Confirmed by signature-verified Razorpay webhook'
+        );
+        if (paidOrder) await sendOrderReceipt(paidOrder);
       }
     } else if (body.event === 'payment.failed') {
       const providerOrderId = body.payload?.payment?.entity?.order_id;
@@ -1254,7 +1356,7 @@ app.get(
   })
 );
 
-app.use(express.static(path.resolve(__dirname, '../..')));
+app.use(express.static(path.resolve(__dirname, '../../public')));
 
 app.use((req, res) => fail(res, 404, 'API route not found'));
 

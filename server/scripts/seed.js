@@ -15,7 +15,7 @@ async function run() {
   }
 
   const source =
-    fs.readFileSync(path.resolve(__dirname, '../../data.js'), 'utf8') +
+    fs.readFileSync(path.resolve(__dirname, '../catalog-data.js'), 'utf8') +
     '\nglobalThis.__seed={products:P,categories:CT};';
 
   const sandbox = { console };

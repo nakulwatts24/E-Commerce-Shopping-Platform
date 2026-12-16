@@ -1,5 +1,7 @@
 // Cart, wishlist, filters, pages, checkout and orders
 const COUP={SAVE10:{t:"p",v:10,min:0},FLAT200:{t:"f",v:200,min:1500},WELCOME50:{t:"f",v:50,min:300}};
+const API_BASE=(window.SHOPNEST_CONFIG?.apiBase||"").replace(/\/$/,"");
+const apiUrl=path=>`${API_BASE}/api${path}`;
 const ld=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},sv=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 let cart=ld("sn_cart",{}),wl=ld("sn_wl",[]),orders=ld("sn_orders",[]),coupon=ld("sn_coupon",null),cur="";
 const savedStock=ld("sn_stock",{});
@@ -202,8 +204,56 @@ function chk(){
 <label><input type="radio" name="dm" checked> Standard (3–5 days)</label><div class="demo">Demo payment: no real money is charged. Payment is simulated.</div><button class="btn" id="pb">Place order · ${R(t.total)}</button></form><div class="box">${sum(t)}</div></div>`
 }
 
-function accountPage(){const token=localStorage.getItem("sn_access"),user=ld("sn_user",{});if(token)return `<section class="account-welcome"><div class="account-mark">S</div><p class="eyebrow">YOUR SHOPNEST ACCOUNT</p><h1>Welcome${user.name?`, ${user.name.split(" ")[0]}`:" back"}</h1><p class="mu">Your account is ready. Your cart and orders are saved with your account.</p><div class="account-actions"><a class="btn" href="#/shop">Explore the shop</a><a class="btn o" href="#/orders">View your orders</a><button class="btn o" onclick="signOut()">Sign out</button></div></section>`;return `<section class="auth-page"><div class="auth-intro"><div class="auth-brand"><span class="auth-mark">S</span> ShopNest</div><p class="eyebrow">YOUR EVERYDAY, MADE EASIER</p><h1>Find something<br>you’ll love.</h1><p>Explore 240 thoughtful picks across electronics, fashion, home, beauty and more.</p><div class="auth-perks"><span>✦ Secure account</span><span>✦ Easy order tracking</span><span>✦ Great finds, every day</span></div><div class="auth-orbit orbit-one"></div><div class="auth-orbit orbit-two"></div></div><div class="auth-forms"><div class="auth-heading"><p class="eyebrow">WELCOME TO SHOPNEST</p><h2>Sign in or join us</h2><p class="mu">Create an account or sign in to start shopping.</p></div><form id="signIn" class="f auth-card" onsubmit="signIn(event)"><h3>Sign in</h3><label>Email address<input class="fi" name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label><label>Password<input class="fi" name="password" type="password" required autocomplete="current-password" placeholder="Your password"></label><button class="btn auth-submit">Sign in to your account <span>→</span></button></form><div class="auth-divider"><span>NEW TO SHOPNEST?</span></div><form id="signUp" class="f auth-card auth-card-secondary" onsubmit="signUp(event)"><h3>Create your account</h3><label>Your name<input class="fi" name="name" required minlength="2" autocomplete="name" placeholder="Full name"></label><label>Email address<input class="fi" name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label><label>Create a password<input class="fi" name="password" type="password" required minlength="10" autocomplete="new-password" placeholder="At least 10 characters"></label><button class="btn o auth-submit">Create account <span>→</span></button></form><p id="authMsg" class="auth-message" role="status"></p><small class="auth-note">By continuing, you agree to ShopNest’s demo shopping experience.</small></div></section>`}
-async function api(path,opts={}){let token=localStorage.getItem("sn_access"),headers={"Content-Type":"application/json",...(opts.headers||{})};if(token)headers.Authorization="Bearer "+token;let res=await fetch("/api"+path,{...opts,headers});if(res.status===401&&localStorage.getItem("sn_refresh")){const r=await fetch("/api/auth/refresh",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({refreshToken:localStorage.getItem("sn_refresh")})});if(r.ok){const x=await r.json();saveSession(x);headers.Authorization="Bearer "+x.accessToken;res=await fetch("/api"+path,{...opts,headers})}}const data=await res.json().catch(()=>({}));if(!res.ok)throw Error(data.error||"Request failed");return data}
+function accountPage(){
+    const token=localStorage.getItem("sn_access"),user=ld("sn_user",{});
+    if(token)return `<section class="account-welcome"><div class="account-mark">S</div><p class="eyebrow">YOUR SHOPNEST ACCOUNT</p><h1>Welcome${user.name?`, ${user.name.split(" ")[0]}`:" back"}</h1><p class="mu">Your account is ready. Your cart and orders are saved with your account.</p><div class="account-actions"><a class="btn" href="#/shop">Explore the shop</a><a class="btn o" href="#/orders">View your orders</a><button class="btn o" onclick="signOut()">Sign out</button></div></section>`;
+    return `<section class="auth-page"><div class="auth-intro"><div class="auth-brand"><span class="auth-mark">S</span> ShopNest</div><p class="eyebrow">YOUR EVERYDAY, MADE EASIER</p><h1>Find something<br>you’ll love.</h1><p>Explore 240 thoughtful picks across electronics, fashion, home, beauty and more.</p><div class="auth-perks"><span>✦ Secure account</span><span>✦ Easy order tracking</span><span>✦ Great finds, every day</span></div><div class="auth-orbit orbit-one"></div><div class="auth-orbit orbit-two"></div></div><div class="auth-forms"><div class="auth-heading"><p class="eyebrow">WELCOME TO SHOPNEST</p><h2>Sign in or join us</h2><p class="mu">Create an account or sign in to start shopping.</p></div><form id="signIn" class="f auth-card" onsubmit="signIn(event)"><h3>Sign in</h3><label>Email address<input class="fi" name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label><label>Password<input class="fi" name="password" type="password" required autocomplete="current-password" placeholder="Your password"></label><button class="btn auth-submit">Sign in to your account <span>→</span></button></form><div class="auth-divider" id="googleDivider"><span>OR CONTINUE WITH GOOGLE</span></div><div id="googleSignInButton" class="google-signin"></div><p id="googleSetupNotice" class="auth-message" role="status"></p><div class="auth-divider"><span>NEW TO SHOPNEST?</span></div><form id="signUp" class="f auth-card auth-card-secondary" onsubmit="signUp(event)"><h3>Create your account</h3><label>Your name<input class="fi" name="name" required minlength="2" autocomplete="name" placeholder="Full name"></label><label>Email address<input class="fi" name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label><label>Create a password<input class="fi" name="password" type="password" required minlength="10" autocomplete="new-password" placeholder="At least 10 characters"></label><button class="btn o auth-submit">Create account <span>→</span></button></form><p id="authMsg" class="auth-message" role="status"></p><small class="auth-note">By continuing, you agree to ShopNest’s demo shopping experience.</small></div></section>`
+}
+function initGoogleSignInButton(){
+    const container=$("#googleSignInButton");
+    const clientId=window.SHOPNEST_CONFIG?.googleClientId;
+    const divider=$("#googleDivider"),notice=$("#googleSetupNotice");
+    if(!container)return;
+    if(!clientId){
+        container.hidden=true;
+        if(divider)divider.hidden=true;
+        if(notice)notice.textContent="Google sign-in needs a Web client ID in public/config.js and GOOGLE_CLIENT_ID in server/.env.";
+        return;
+    }
+    const render=()=>{
+        if(!window.google?.accounts?.id)return false;
+        try{
+            window.google.accounts.id.initialize({client_id:clientId,callback:googleCredential});
+            window.google.accounts.id.renderButton(container,{theme:"outline",size:"large",shape:"rectangular",width:320,text:"continue_with"});
+            if(!container.childElementCount)throw new Error("Google returned an empty sign-in button");
+            container.dataset.googleRendered="true";
+            if(notice)notice.textContent="";
+            return true;
+        }catch(error){
+            if(notice)notice.textContent="Google sign-in could not initialize. Check the Web client ID and authorized origin http://localhost:4000.";
+            console.error("Google sign-in initialization failed:",error);
+            return true;
+        }
+    };
+    if(container.dataset.googleRendered==="true")return;
+    let attempts=0;
+    const waitForGoogle=()=>{
+        if(render())return;
+        if(++attempts<40){setTimeout(waitForGoogle,250);return}
+        if(notice)notice.textContent="Google sign-in did not load. Check your internet connection and allow accounts.google.com in your browser.";
+    };
+    waitForGoogle();
+}
+async function googleCredential(response){
+    try{
+        const result=await api("/auth/google",{method:"POST",body:JSON.stringify({credential:response.credential})});
+        saveSession(result);
+        await syncApiCart();
+        toast("Signed in with Google");
+        location.hash="#/cart";
+    }catch(error){const message=$("#authMsg");if(message)message.textContent=error.message}
+}
+async function api(path,opts={}){let token=localStorage.getItem("sn_access"),headers={"Content-Type":"application/json",...(opts.headers||{})};if(token)headers.Authorization="Bearer "+token;let res=await fetch(apiUrl(path),{...opts,headers});if(res.status===401&&localStorage.getItem("sn_refresh")){const r=await fetch(apiUrl("/auth/refresh"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({refreshToken:localStorage.getItem("sn_refresh")})});if(r.ok){const x=await r.json();saveSession(x);headers.Authorization="Bearer "+x.accessToken;res=await fetch(apiUrl(path),{...opts,headers})}}const data=await res.json().catch(()=>({}));if(!res.ok)throw Error(data.error||"Request failed");return data}
 function saveSession(x){localStorage.setItem("sn_access",x.accessToken);localStorage.setItem("sn_refresh",x.refreshToken);sv("sn_user",x.user||{})}
 async function signIn(e){e.preventDefault();try{const x=await api("/auth/login",{method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});saveSession(x);await syncApiCart();toast("Signed in");location.hash="#/cart"}catch(x){$("#authMsg").textContent=x.message}}
 async function signUp(e){e.preventDefault();try{const x=await api("/auth/register",{method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});saveSession(x);await syncApiCart();toast("Account created");location.hash="#/cart"}catch(x){$("#authMsg").textContent=x.message}}
@@ -235,7 +285,7 @@ async function place(e){
 
 async function loadApiOrders(){try{const list=await api("/orders");const esc=s=>String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));$("#app").innerHTML=`<h1>My orders</h1>${list.length?list.map(o=>`<div class="box" style="margin-bottom:12px"><div class="sm"><b>${esc(o._id)}</b><span class="mu">${new Date(o.createdAt).toLocaleString()}</span></div><div class="sm"><span class="status">${esc(o.status)} · ${esc(o.paymentStatus)}</span><b>${R(o.total)}</b></div><div class="mu">${o.items.map(i=>`${esc(i.name)} ×${i.quantity}`).join(", ")}</div><div class="mu">Ship to: ${esc(o.address.name)}, ${esc(o.address.line1)}, ${esc(o.address.city)} ${esc(o.address.pin)}</div><div class="mu">${o.timeline.map(t=>`${esc(t.status)} · ${new Date(t.at).toLocaleString()}`).join(" → ")}</div><br>${o.status==="created"?`<button class="btn o s" onclick="cancelApiOrder('${o._id}')">Cancel order</button>`:""}${o.paymentStatus==="paid"?` <button class="btn o s" onclick="invoiceApiOrder('${o._id}')">Download invoice</button>`:""}</div>`).join(""):`<div class="em2">No server orders yet.</div>`}`}catch(e){toast(e.message)}}
 async function cancelApiOrder(id){try{await api(`/orders/${id}/cancel`,{method:"PATCH",body:"{}"});loadApiOrders()}catch(e){toast(e.message)}}
-async function invoiceApiOrder(id){try{const token=localStorage.getItem("sn_access"),r=await fetch(`/api/orders/${id}/invoice`,{headers:{Authorization:`Bearer ${token}`}});if(!r.ok)throw Error("Invoice unavailable");const url=URL.createObjectURL(await r.blob()),a=document.createElement("a");a.href=url;a.download=`ShopNest-${id}.pdf`;a.click();URL.revokeObjectURL(url)}catch(e){toast(e.message)}}
+async function invoiceApiOrder(id){try{const token=localStorage.getItem("sn_access"),r=await fetch(apiUrl(`/orders/${id}/invoice`),{headers:{Authorization:`Bearer ${token}`}});if(!r.ok)throw Error("Invoice unavailable");const url=URL.createObjectURL(await r.blob()),a=document.createElement("a");a.href=url;a.download=`ShopNest-${id}.pdf`;a.click();URL.revokeObjectURL(url)}catch(e){toast(e.message)}}
 
 function ord(){
     if(!orders.length)return empty("No orders yet");
@@ -269,6 +319,7 @@ function route(){
     const A=$("#app");
     const v={"":home,home,shop,product:()=>prod(a),cart:cartP,wishlist:wish,checkout:chk,orders:ord,account:accountPage}[h]||(()=>empty("Page not found","#/"));
     A.innerHTML=v();
+    if(cur==="account"&&!localStorage.getItem("sn_access"))initGoogleSignInButton();
     if(cur=="shop")upd();
     if(cur==="orders"&&localStorage.getItem("sn_access"))loadApiOrders();
     hdr();

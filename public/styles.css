@@ -1285,3 +1285,10 @@ header {
 footer {
     background: #172337;
 }
+
+.google-signin {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    margin: 14px 0;
+}
