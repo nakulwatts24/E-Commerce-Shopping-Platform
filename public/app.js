@@ -487,7 +487,10 @@ async function syncApiCart() {
   const result = await api('/cart/merge', {
     method: 'POST',
     body: JSON.stringify({
-      items: Object.entries(cart).map(([id, quantity]) => ({ sku: `SN-${id}`, quantity })),
+      items: Object.entries(cart).map(([id, quantity]) => ({
+        sku: `SN-${String(id).padStart(4, '0')}`,
+        quantity,
+      })),
     }),
   });
   cart = Object.fromEntries(

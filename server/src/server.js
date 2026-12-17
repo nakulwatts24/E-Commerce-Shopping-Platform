@@ -541,13 +541,19 @@ app.post(
 
     const quantities = new Map();
     for (const item of items) {
-      const sku = String(item?.sku || '');
+      const suppliedSku = String(item?.sku || '');
       const quantity = Number(item?.quantity);
 
-      if (!/^SN-\d+$/.test(sku) || !Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
+      if (
+        !/^SN-\d{1,4}$/.test(suppliedSku) ||
+        !Number.isInteger(quantity) ||
+        quantity < 1 ||
+        quantity > 99
+      ) {
         return fail(res, 400, 'Cart contains an invalid product or quantity');
       }
 
+      const sku = `SN-${suppliedSku.slice(3).padStart(4, '0')}`;
       quantities.set(sku, Math.max(quantities.get(sku) || 0, quantity));
     }
 
