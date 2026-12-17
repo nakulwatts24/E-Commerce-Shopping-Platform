@@ -1,83 +1,158 @@
 # ShopNest
 
-ShopNest is a full-stack online store with a 240-item catalogue, customer accounts, Google sign-in, cart and checkout, Razorpay payment verification, an admin console, and optional email and SMS order confirmations.
+ShopNest is a full-stack e-commerce demo built with a vanilla JavaScript storefront, an Express API, and MongoDB. It includes a 240-product catalogue, customer accounts, Google sign-in, shopping cart and wishlist, checkout, Razorpay payment support, and an admin console.
+
+**Live storefront:** [e-commerce-shopping-platform-public.vercel.app](https://e-commerce-shopping-platform-public.vercel.app)
+
+**Admin console:** [Open ShopNest Admin](https://e-commerce-shopping-platform-public.vercel.app/admin.html)
+
+> The backend uses MongoDB Atlas in production. Razorpay, Google sign-in, email, and SMS need their own credentials; payment and notifications can be left unconfigured for local development.
+
+## Features
+
+- Browse and search 240 products across 12 categories, with filters and sorting
+- Create an account with email and password or sign in with Google
+- Save a wishlist and manage a shopping cart
+- Apply coupons, enter a delivery address, and place an order
+- Pay with Razorpay test mode; the server verifies payment before confirming an order
+- Track orders, request cancellations, and download invoices
+- Manage products, inventory, orders, and sales from the admin console
+- Send optional order confirmation emails and SMS after verified payment
+
+## Tech stack
+
+- **Storefront:** HTML, CSS, and JavaScript, hosted on Vercel
+- **API:** Node.js, Express, and Mongoose, hosted on Render
+- **Database:** MongoDB replica set locally; MongoDB Atlas in production
+- **Integrations:** Google Identity Services, Razorpay, SMTP, and Twilio
 
 ## Run locally
 
-1. Install Node.js 20.19+ and Docker Desktop.
-2. Open a terminal in `server/` and start MongoDB:
+### Requirements
 
-   ```sh
-   docker compose up -d
-   ```
+- Node.js 20.19 or later
+- Docker Desktop
 
-   Wait for `docker compose ps` to show MongoDB as healthy.
+### Start MongoDB and the API
 
-3. Create the local environment file and edit it:
+From the project root, run:
 
-   ```sh
-   cp .env.example .env
-   ```
+```sh
+cd server
+docker compose up -d
+cp .env.example .env
+```
 
-   Set two different random JWT secrets and a strong admin password. The compose file starts a single-node replica set, required for transactional stock reservations.
+Edit `server/.env`. Set two different random values for `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`, and choose a strong `ADMIN_PASSWORD`. The provided Docker Compose file starts MongoDB as a single-node replica set, which the checkout transactions require.
 
-4. Install, seed, and start the backend from `server/`:
+Then install, seed, and start the API from the `server/` directory:
 
-   ```sh
-   npm install
-   npm run seed
-   npm start
-   ```
+```sh
+npm install
+npm run seed
+npm start
+```
 
-5. Open `http://localhost:4000`. The admin console is at `http://localhost:4000/admin.html`.
+The seed command adds the product catalogue and creates or updates the administrator account from the `ADMIN_*` values in `.env`. Open the storefront at [http://localhost:4000](http://localhost:4000) and the admin console at [http://localhost:4000/admin.html](http://localhost:4000/admin.html). Sign in to the admin console with `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
-Google, Razorpay, SMTP email, and Twilio SMS settings are optional locally. Google sign-in needs a Google OAuth web client ID. Email and SMS confirmations are sent only after a payment is verified. A 10-digit Indian delivery phone number is sent to Twilio in `+91` format.
+Keep the API terminal running while using the local site. To stop MongoDB, run `docker compose down` from `server/`; its named volume keeps the local database between starts.
 
-## Google sign-in setup
+## Environment variables
 
-Create a Google OAuth client with application type **Web application**. Add `http://localhost:4000` and your Vercel site origin to its authorized JavaScript origins. Put the same client ID in `server/.env` as `GOOGLE_CLIENT_ID` and in `public/config.js` as `googleClientId`. The backend verifies the Google ID token against that audience before creating or signing in a customer. No client secret is used in this Google Identity Services flow.
+The template is [server/.env.example](server/.env.example). Keep real credentials in `server/.env` or the hosting provider's environment settings. Never commit `.env` or put server secrets in `public/config.js`.
 
-## Email and SMS setup
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | API port; defaults to `4000` locally. Render supplies this in production. |
+| `MONGODB_URI` | MongoDB connection string. Use the local replica-set URI for Docker or an Atlas URI for production. |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | Separate secrets used for access and refresh tokens. |
+| `CORS_ORIGINS` | Comma-separated list of allowed storefront origins. |
+| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Administrator account created by `npm run seed`. |
+| `GOOGLE_CLIENT_ID` | Google OAuth Web client ID used by the API to verify sign-in tokens. |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay test or live API credentials. Keep the secret on the server. |
+| `RAZORPAY_WEBHOOK_SECRET` | Secret used to verify Razorpay webhook signatures. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Optional SMTP settings for order confirmation emails. |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Optional Twilio settings for order confirmation SMS. |
 
-For email, configure the SMTP host, port, security setting, username, password, and sender address in `server/.env` (or the Render environment settings).
+## Google sign-in
 
-For SMS, create a Twilio account and configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM_NUMBER`. Twilio trial accounts may require the recipient number to be verified. Keep all credentials in backend environment variables; never put them in `public/config.js`.
+1. Create a **Web application** OAuth client in Google Cloud Console.
+2. Add the local and deployed storefront origins to **Authorized JavaScript origins**: `http://localhost:4000` and your Vercel origin.
+3. Put the client ID in `public/config.js` as `googleClientId` and in the backend environment as `GOOGLE_CLIENT_ID`.
+4. For local development, make sure `CORS_ORIGINS` includes `http://localhost:4000`. For production, include the exact Vercel origin in Render's `CORS_ORIGINS`.
 
-## Deploy the backend to Render
+This project uses Google Identity Services to return an ID token to the storefront. The API verifies the token with the Web client ID. A Google client secret is not used in this flow.
 
-1. Push this project to a Git repository.
-2. Create a MongoDB Atlas database and allow network access from the Render service. Use its Atlas connection string for `MONGODB_URI`; do not use the local Docker URI in production.
-3. In Render, create a Blueprint from the repository using `render.yaml`, or create a Node web service with root directory `server`, build command `npm install`, start command `npm start`, and health check path `/api/health`.
-4. Set `MONGODB_URI`, `CORS_ORIGINS`, and `GOOGLE_CLIENT_ID` in the Render service environment. Add the SMTP, Twilio, and Razorpay variables if you use those services. Render generates the two JWT secrets from the Blueprint.
-5. Set `CORS_ORIGINS` to the exact Vercel origin, for example `https://your-shopnest.vercel.app`.
-6. Seed the deployed database once using the Render shell (`npm run seed` from the service root), with `ADMIN_EMAIL` and `ADMIN_PASSWORD` set in the Render environment.
+## Payments and notifications
 
-Render reads environment values from the service settings and redeploys when you apply changes. See [Render environment variables](https://render.com/docs/configure-environment-variables).
+Without Razorpay credentials, checkout uses the project's demo payment flow. To test Razorpay, add the Razorpay test key ID and secret to the backend environment and restart or redeploy the API. Set up a webhook pointing to:
 
-## Deploy the storefront to Vercel
+```text
+https://YOUR-RENDER-SERVICE.onrender.com/api/payments/webhook
+```
 
-1. Create a Vercel project from the same repository. Use the repository root as the project root, choose the **Other** framework preset, and set the output directory to `public`. `vercel.json` contains this output directory.
-2. Before deploying, edit `public/config.js`:
+Use the webhook secret from Razorpay in `RAZORPAY_WEBHOOK_SECRET`. Payment success is confirmed by the verified server-side payment flow or webhook, not by the browser redirect alone. Test with Razorpay test credentials before using live keys.
 
-   ```js
-   window.SHOPNEST_CONFIG = {
-     apiBase: 'https://YOUR-RENDER-SERVICE.onrender.com',
-     googleClientId: 'YOUR-GOOGLE-WEB-CLIENT-ID'
-   };
-   ```
+Order confirmation email and SMS are optional. Configure SMTP and/or Twilio credentials in the backend environment. Notifications are sent after payment is verified. A Twilio trial account may require the recipient number to be verified first.
 
-3. Add the deployed Vercel origin to the Google OAuth client's authorized JavaScript origins and to Render's `CORS_ORIGINS`, then redeploy both services if needed.
+## Deploy
 
-Vercel serves only the `public/` storefront directory; the backend source and `.env` are not part of the static output. See [Vercel build output settings](https://vercel.com/docs/builds/configure-a-build).
+### MongoDB Atlas
 
-## Razorpay webhook
+Create a MongoDB Atlas database and database user. Allow the Render service to connect through Atlas network access, then use the Atlas connection string for the backend's `MONGODB_URI`. Do not use the local Docker URI in production. The database starts empty; run the seed command once after the backend has access to Atlas.
 
-Configure the Razorpay webhook URL as `https://YOUR-RENDER-SERVICE.onrender.com/api/payments/webhook`, subscribe to `payment.captured`, `payment.failed`, and `order.paid`, and put its webhook secret in Render as `RAZORPAY_WEBHOOK_SECRET`. Use test keys until the end-to-end test flow is verified.
+### Render API
 
-## Project layout
+Create a Render Blueprint from this repository using [render.yaml](render.yaml), or create a Node web service with:
 
-- `public/` — Vercel storefront and admin UI
-- `server/src/` — Express API, MongoDB models, authentication, payments, and notifications
-- `server/scripts/seed.js` — seeds the catalogue and admin account
-- `server/catalog-data.js` — catalogue data used by the seed script
-- `server/docker-compose.yml` — local MongoDB replica set
+- Root directory: `server`
+- Build command: `npm install`
+- Start command: `npm start`
+- Health check path: `/api/health`
+
+Add `MONGODB_URI`, `GOOGLE_CLIENT_ID`, `CORS_ORIGINS`, and the `ADMIN_*` values in the Render service environment. Add Razorpay, SMTP, or Twilio variables if those integrations are enabled. Set `CORS_ORIGINS` to your exact Vercel origin. Generate the production JWT secrets in Render, and keep them different from local values.
+
+After the API is live, seed the Atlas database from the Render service shell:
+
+```sh
+npm run seed
+```
+
+Render free web services sleep after inactivity, so the first API request after a quiet period may take a little while to respond.
+
+### Vercel storefront
+
+Create a Vercel project from this repository. Use the repository root and the **Other** framework preset; [vercel.json](vercel.json) sets `public` as the output directory. Set the deployed API URL and Google Web client ID in [public/config.js](public/config.js):
+
+```js
+window.SHOPNEST_CONFIG = {
+  apiBase: 'https://YOUR-RENDER-SERVICE.onrender.com',
+  googleClientId: 'YOUR-GOOGLE-WEB-CLIENT-ID',
+};
+```
+
+The Google client ID is public. Keep API secrets, database credentials, and webhook secrets on the backend. After changing the Vercel URL, update both Google authorized origins and Render's `CORS_ORIGINS` to match it.
+
+## Project structure
+
+```text
+public/
+  index.html          Storefront page
+  app.js              Storefront routing, cart, account, and checkout logic
+  styles.css          Storefront and admin styles
+  admin.html          Admin console
+  admin.js            Admin console logic
+  config.js           Public API URL and Google client ID
+  data.js             Storefront catalogue data
+server/
+  src/server.js       Express API routes and integrations
+  src/models.js       MongoDB models
+  src/database.js     MongoDB connection
+  scripts/seed.js     Product and administrator seed script
+  catalog-data.js     Seed catalogue data
+  docker-compose.yml  Local MongoDB replica set
+```
+
+## License
+
+This repository does not currently include a license file. Contact the repository owner before reusing or redistributing the code.
