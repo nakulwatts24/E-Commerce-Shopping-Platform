@@ -40,6 +40,7 @@ const f0 = () => ({
   page: 1,
 });
 let f = f0();
+let checkoutAttemptKey = '';
 
 function toast(m) {
   const t = $('#t');
@@ -483,35 +484,22 @@ async function signOut() {
   route();
 }
 async function syncApiCart() {
-  const old = await api('/cart'),
-    pages = Math.ceil(P.length / 60),
-    byId = {};
-  for (let page = 1; page <= pages; page++) {
-    const x = await api(`/products?limit=60&page=${page}`);
-    x.items.forEach((p) => (byId[Number(p.sku.replace('SN-', ''))] = p));
-  }
-  const known = {};
-  for (const row of old.cart || []) {
-    const id = Number(row.product.sku.replace('SN-', ''));
-    known[id] = row;
-    cart[id] = Math.max(cart[id] || 0, row.quantity);
-  }
-  for (const [id, quantity] of Object.entries(cart)) {
-    const p = byId[Number(id)];
-    if (!p) continue;
-    const row = known[Number(id)],
-      body = JSON.stringify(row ? { quantity } : { productId: p._id, sku: p.sku, quantity });
-    await api(row ? '/cart/items/' + p._id : '/cart/items', {
-      method: row ? 'PATCH' : 'POST',
-      body,
-    });
-  }
+  const result = await api('/cart/merge', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: Object.entries(cart).map(([id, quantity]) => ({ sku: `SN-${id}`, quantity })),
+    }),
+  });
+  cart = Object.fromEntries(
+    result.cart.map((row) => [Number(row.sku.replace('SN-', '')), row.quantity]),
+  );
   sv('sn_cart', cart);
 }
-async function placeApi(e) {
+async function placeApi(e, button, originalLabel) {
   const fd = new FormData(e.target);
   await syncApiCart();
-  const key = crypto.randomUUID();
+  button.textContent = 'Creating Razorpay order…';
+  const key = (checkoutAttemptKey ||= crypto.randomUUID());
   const result = await api('/checkout', {
     method: 'POST',
     headers: { 'Idempotency-Key': key },
@@ -528,6 +516,7 @@ async function placeApi(e) {
     }),
   });
   if (!result.providerOrder) {
+    checkoutAttemptKey = '';
     $('#app').innerHTML =
       `<div class="em2"><h1>Order reserved</h1><p>Order ${result.order._id} is awaiting payment. Configure Razorpay test credentials and a public webhook URL to complete payment.</p><a class="btn" href="#/orders">View orders</a></div>`;
     cart = {};
@@ -551,6 +540,14 @@ async function placeApi(e) {
     name: 'ShopNest',
     description: 'Order payment',
     prefill: { name: fd.get('name'), contact: fd.get('phone') },
+    modal: {
+      ondismiss: () => {
+        if (button?.isConnected) {
+          button.disabled = false;
+          button.textContent = originalLabel;
+        }
+      },
+    },
     handler: async (response) => {
       try {
         await api('/payments/verify', {
@@ -562,6 +559,7 @@ async function placeApi(e) {
           }),
         });
         cart = {};
+        checkoutAttemptKey = '';
         sv('sn_cart', cart);
         coupon = null;
         sv('sn_coupon', null);
@@ -575,6 +573,7 @@ async function placeApi(e) {
       }
     },
   });
+  button.textContent = 'Payment window opened';
   widget.open();
 }
 
@@ -582,12 +581,15 @@ async function place(e) {
   e.preventDefault();
   const b = $('#pb');
   if (b.disabled) return;
+  const originalLabel = b.textContent;
   if (localStorage.getItem('sn_access')) {
     b.disabled = true;
+    b.textContent = 'Preparing secure payment…';
     try {
-      await placeApi(e);
+      await placeApi(e, b, originalLabel);
     } catch (x) {
       b.disabled = false;
+      b.textContent = originalLabel;
       toast(x.message);
     }
     return;
@@ -599,6 +601,7 @@ async function place(e) {
     return;
   }
   b.disabled = true;
+  b.textContent = 'Preparing order…';
   const t = tot(),
     fd = new FormData(e.target);
   const o = {
@@ -724,6 +727,9 @@ function route() {
   A.innerHTML = v();
   if (cur === 'account' && !localStorage.getItem('sn_access')) initGoogleSignInButton();
   if (cur == 'shop') upd();
+  if (cur === 'checkout') {
+    fetch(`${API_BASE}/api/health`, { mode: 'no-cors', cache: 'no-store' }).catch(() => null);
+  }
   if (cur === 'orders' && localStorage.getItem('sn_access')) loadApiOrders();
   hdr();
   scrollTo(0, 0);

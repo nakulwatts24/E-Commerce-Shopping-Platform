@@ -529,6 +529,55 @@ app.get(
   }),
 );
 
+app.post(
+  '/api/cart/merge',
+  auth,
+  asyncRoute(async (req, res) => {
+    const items = req.body?.items;
+
+    if (!Array.isArray(items) || items.length > 100) {
+      return fail(res, 400, 'Cart items must be an array of at most 100 products');
+    }
+
+    const quantities = new Map();
+    for (const item of items) {
+      const sku = String(item?.sku || '');
+      const quantity = Number(item?.quantity);
+
+      if (!/^SN-\d+$/.test(sku) || !Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
+        return fail(res, 400, 'Cart contains an invalid product or quantity');
+      }
+
+      quantities.set(sku, Math.max(quantities.get(sku) || 0, quantity));
+    }
+
+    const products = quantities.size
+      ? await Product.find({ sku: { $in: [...quantities.keys()] }, active: true })
+      : [];
+
+    if (products.length !== quantities.size) {
+      return fail(res, 409, 'A cart product is unavailable');
+    }
+
+    for (const product of products) {
+      const requested = quantities.get(product.sku);
+      const row = req.user.cart.find((item) => item.sku === product.sku);
+      const quantity = Math.max(row?.quantity || 0, requested);
+
+      if (quantity > product.stock) {
+        return fail(res, 409, `Not enough stock for ${product.name}`);
+      }
+
+      if (row) row.quantity = quantity;
+      else req.user.cart.push({ product: product._id, sku: product.sku, quantity });
+    }
+
+    await req.user.save();
+    await req.user.populate('cart.product');
+    res.json({ cart: req.user.cart });
+  }),
+);
+
 app.patch(
   '/api/cart/items/:productId',
   auth,
@@ -600,9 +649,32 @@ app.post(
     });
 
     if (prior) {
+      if (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) {
+        if (!prior.providerOrderId) {
+          return fail(res, 409, 'Payment setup is still processing. Please retry shortly.');
+        }
+
+        const razorpay = new Razorpay({
+          key_id: process.env.RAZORPAY_KEY_ID,
+          key_secret: process.env.RAZORPAY_KEY_SECRET,
+        });
+        const providerOrder = await razorpay.orders.fetch(prior.providerOrderId);
+
+        return res.json({
+          order: prior,
+          providerOrder,
+          publicKey: process.env.RAZORPAY_KEY_ID,
+          reused: true,
+        });
+      }
+
+      if (prior.providerOrderId) {
+        return fail(res, 409, 'Payment setup is still processing. Please retry shortly.');
+      }
+
       return res.json({
         order: prior,
-        publicKey: process.env.RAZORPAY_KEY_ID || null,
+        paymentMode: 'webhook-ready-demo',
         reused: true,
       });
     }
