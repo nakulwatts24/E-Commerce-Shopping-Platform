@@ -54,7 +54,7 @@ async function run() {
           specs: p.specs,
         },
       },
-      { upsert: true }
+      { upsert: true },
     );
   }
 
@@ -69,14 +69,14 @@ async function run() {
           role: 'admin',
         },
       },
-      { upsert: true }
+      { upsert: true },
     );
   }
 
   console.log(
     `Seeded ${products.length} products${
       process.env.ADMIN_EMAIL ? ' and ensured admin account' : ''
-    }`
+    }`,
   );
 
   await mongoose.disconnect();

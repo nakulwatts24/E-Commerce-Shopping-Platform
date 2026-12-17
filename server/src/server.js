@@ -24,9 +24,7 @@ const REFRESH = process.env.JWT_REFRESH_SECRET;
 const googleAuth = new OAuth2Client();
 
 if (!process.env.MONGODB_URI || !ACCESS || !REFRESH) {
-  console.error(
-    'MONGODB_URI, JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be set in server/.env'
-  );
+  console.error('MONGODB_URI, JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be set in server/.env');
   process.exit(1);
 }
 
@@ -37,44 +35,39 @@ app.use(
     crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     contentSecurityPolicy: {
       directives: {
-  scriptSrc: [
-    "'self'",
-    'https://checkout.razorpay.com',
-    'https://accounts.google.com',
-  ],
-  scriptSrcAttr: ["'unsafe-inline'"],
-  styleSrcAttr: ["'unsafe-inline'"],
-  frameSrc: [
-    "'self'",
-    'https://api.razorpay.com',
-    'https://checkout.razorpay.com',
-    'https://accounts.google.com',
-  ],
-  connectSrc: [
-    "'self'",
-    'https://api.razorpay.com',
-    'https://accounts.google.com',
-    'https://www.googleapis.com',
-  ],
-},
+        scriptSrc: ["'self'", 'https://checkout.razorpay.com', 'https://accounts.google.com'],
+        scriptSrcAttr: ["'unsafe-inline'"],
+        styleSrcAttr: ["'unsafe-inline'"],
+        frameSrc: [
+          "'self'",
+          'https://api.razorpay.com',
+          'https://checkout.razorpay.com',
+          'https://accounts.google.com',
+        ],
+        connectSrc: [
+          "'self'",
+          'https://api.razorpay.com',
+          'https://accounts.google.com',
+          'https://www.googleapis.com',
+        ],
+      },
     },
-  })
+  }),
 );
 
 app.use(
   cors({
-    origin: (process.env.CORS_ORIGINS ||
-      'http://localhost:4000,http://localhost:5173,http://127.0.0.1:5500')
+    origin: (
+      process.env.CORS_ORIGINS ||
+      'http://localhost:4000,http://localhost:5173,http://127.0.0.1:5500'
+    )
       .split(',')
       .map((origin) => origin.trim()),
     credentials: true,
-  })
+  }),
 );
 
-app.use(
-  '/api/payments/webhook',
-  express.raw({ type: 'application/json', limit: '1mb' })
-);
+app.use('/api/payments/webhook', express.raw({ type: 'application/json', limit: '1mb' }));
 app.use(express.json({ limit: '100kb' }));
 
 app.use(
@@ -84,7 +77,7 @@ app.use(
     limit: 30,
     standardHeaders: true,
     legacyHeaders: false,
-  })
+  }),
 );
 
 app.use(
@@ -94,12 +87,11 @@ app.use(
     limit: 10,
     standardHeaders: true,
     legacyHeaders: false,
-  })
+  }),
 );
 
 const fail = (res, status, message) => res.status(status).json({ error: message });
-const asyncRoute = (fn) => (req, res, next) =>
-  Promise.resolve(fn(req, res, next)).catch(next);
+const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 const signAccess = (user) =>
   jwt.sign({ sub: user.id, role: user.role }, ACCESS, {
@@ -113,63 +105,80 @@ async function sendOrderReceipt(order) {
   const jobs = [];
 
   if (process.env.SMTP_HOST && process.env.MAIL_FROM) {
-    jobs.push((async () => {
-      try {
-        const customer = await User.findById(order.user).select('email name');
-        if (!customer) return;
-        const transporter = nodemailer.createTransport({
-          host: process.env.SMTP_HOST,
-          port: +(process.env.SMTP_PORT || 587),
-          secure: process.env.SMTP_SECURE === 'true',
-          auth: process.env.SMTP_USER
-            ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
-            : undefined,
-        });
-        await transporter.sendMail({
-          from: process.env.MAIL_FROM,
-          to: customer.email,
-          subject: `ShopNest order confirmed · ${order.id}`,
-          text: `Hi ${customer.name},\n\nYour payment is confirmed and order ${order.id} is being prepared.\n\n${order.items.map((item) => `${item.name} × ${item.quantity}`).join('\n')}\n\nTotal: ₹${order.total}\n\nThank you for shopping with ShopNest.`,
-        });
-        console.log(`Order confirmation email submitted for ${order.id}`);
-      } catch (error) {
-        console.error('Order confirmation email failed:', error.message);
-      }
-    })());
+    jobs.push(
+      (async () => {
+        try {
+          const customer = await User.findById(order.user).select('email name');
+          if (!customer) return;
+          const transporter = nodemailer.createTransport({
+            host: process.env.SMTP_HOST,
+            port: +(process.env.SMTP_PORT || 587),
+            secure: process.env.SMTP_SECURE === 'true',
+            auth: process.env.SMTP_USER
+              ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
+              : undefined,
+          });
+          await transporter.sendMail({
+            from: process.env.MAIL_FROM,
+            to: customer.email,
+            subject: `ShopNest order confirmed · ${order.id}`,
+            text: `Hi ${customer.name},\n\nYour payment is confirmed and order ${order.id} is being prepared.\n\n${order.items.map((item) => `${item.name} × ${item.quantity}`).join('\n')}\n\nTotal: ₹${order.total}\n\nThank you for shopping with ShopNest.`,
+          });
+          console.log(`Order confirmation email submitted for ${order.id}`);
+        } catch (error) {
+          console.error('Order confirmation email failed:', error.message);
+        }
+      })(),
+    );
   } else {
     console.warn('Order confirmation email skipped: configure SMTP_HOST and MAIL_FROM.');
   }
 
-  if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER) {
-    jobs.push((async () => {
-      try {
-        const rawPhone = String(order.address?.phone || '').trim();
-        const digits = rawPhone.replace(/\D/g, '');
-        const to = rawPhone.startsWith('+') ? `+${digits}` : digits.length === 10 ? `+91${digits}` : `+${digits}`;
-        const form = new URLSearchParams({
-          To: to,
-          From: process.env.TWILIO_FROM_NUMBER,
-          Body: `ShopNest: payment confirmed for order ${order.id}. Total ₹${order.total}. We’re preparing your order.`,
-        });
-        const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${process.env.TWILIO_ACCOUNT_SID}/Messages.json`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Basic ${Buffer.from(`${process.env.TWILIO_ACCOUNT_SID}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64')}`,
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-          body: form,
-        });
-        if (!response.ok) {
-          const result = await response.json().catch(() => ({}));
-          throw new Error(result.message || `Twilio returned ${response.status}`);
+  if (
+    process.env.TWILIO_ACCOUNT_SID &&
+    process.env.TWILIO_AUTH_TOKEN &&
+    process.env.TWILIO_FROM_NUMBER
+  ) {
+    jobs.push(
+      (async () => {
+        try {
+          const rawPhone = String(order.address?.phone || '').trim();
+          const digits = rawPhone.replace(/\D/g, '');
+          const to = rawPhone.startsWith('+')
+            ? `+${digits}`
+            : digits.length === 10
+              ? `+91${digits}`
+              : `+${digits}`;
+          const form = new URLSearchParams({
+            To: to,
+            From: process.env.TWILIO_FROM_NUMBER,
+            Body: `ShopNest: payment confirmed for order ${order.id}. Total ₹${order.total}. We’re preparing your order.`,
+          });
+          const response = await fetch(
+            `https://api.twilio.com/2010-04-01/Accounts/${process.env.TWILIO_ACCOUNT_SID}/Messages.json`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Basic ${Buffer.from(`${process.env.TWILIO_ACCOUNT_SID}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64')}`,
+                'Content-Type': 'application/x-www-form-urlencoded',
+              },
+              body: form,
+            },
+          );
+          if (!response.ok) {
+            const result = await response.json().catch(() => ({}));
+            throw new Error(result.message || `Twilio returned ${response.status}`);
+          }
+          console.log(`Order confirmation SMS submitted for ${order.id}`);
+        } catch (error) {
+          console.error('Order confirmation SMS failed:', error.message);
         }
-        console.log(`Order confirmation SMS submitted for ${order.id}`);
-      } catch (error) {
-        console.error('Order confirmation SMS failed:', error.message);
-      }
-    })());
+      })(),
+    );
   } else {
-    console.warn('Order confirmation SMS skipped: configure TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER.');
+    console.warn(
+      'Order confirmation SMS skipped: configure TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER.',
+    );
   }
 
   await Promise.all(jobs);
@@ -186,7 +195,7 @@ async function confirmPaidOrder(filter, paymentId, note) {
       },
       $push: { timeline: { status: 'paid', note } },
     },
-    { new: true }
+    { new: true },
   );
 }
 
@@ -205,9 +214,7 @@ const auth = asyncRoute(async (req, res, next) => {
 });
 
 const admin = (req, res, next) =>
-  req.user?.role === 'admin'
-    ? next()
-    : fail(res, 403, 'Administrator access required');
+  req.user?.role === 'admin' ? next() : fail(res, 403, 'Administrator access required');
 
 const session = (user) => ({
   accessToken: signAccess(user),
@@ -276,7 +283,7 @@ app.post(
     await user.save();
 
     res.status(created ? 201 : 200).json({ ...session(user), refreshToken });
-  })
+  }),
 );
 
 app.post(
@@ -291,11 +298,7 @@ app.post(
       !password ||
       password.length < 10
     ) {
-      return fail(
-        res,
-        400,
-        'Name, valid email and password (10+ characters) are required'
-      );
+      return fail(res, 400, 'Name, valid email and password (10+ characters) are required');
     }
 
     if (await User.exists({ email: email.toLowerCase() })) {
@@ -316,7 +319,7 @@ app.post(
 
     await user.save();
     res.status(201).json({ ...session(user), refreshToken });
-  })
+  }),
 );
 
 app.post(
@@ -342,7 +345,7 @@ app.post(
 
     await user.save();
     res.json({ ...session(user), refreshToken });
-  })
+  }),
 );
 
 app.post(
@@ -358,9 +361,7 @@ app.post(
 
     if (!user) return fail(res, 401, 'Refresh token expired or revoked');
 
-    user.refreshTokens = user.refreshTokens.filter(
-      (item) => item.hash !== hash(token)
-    );
+    user.refreshTokens = user.refreshTokens.filter((item) => item.hash !== hash(token));
 
     const nextToken = crypto.randomBytes(48).toString('hex');
     user.refreshTokens.push({
@@ -370,7 +371,7 @@ app.post(
 
     await user.save();
     res.json({ ...session(user), refreshToken: nextToken });
-  })
+  }),
 );
 
 app.post(
@@ -379,11 +380,11 @@ app.post(
   asyncRoute(async (req, res) => {
     const token = req.body?.refreshToken;
     req.user.refreshTokens = req.user.refreshTokens.filter(
-      (item) => item.hash !== hash(token || '')
+      (item) => item.hash !== hash(token || ''),
     );
     await req.user.save();
     res.json({ ok: true });
-  })
+  }),
 );
 
 app.get('/api/auth/me', auth, (req, res) =>
@@ -393,7 +394,7 @@ app.get('/api/auth/me', auth, (req, res) =>
     email: req.user.email,
     role: req.user.role,
     addresses: req.user.addresses,
-  })
+  }),
 );
 
 app.get(
@@ -461,7 +462,7 @@ app.get(
       page: currentPage,
       pages: Math.ceil(total / pageSize),
     });
-  })
+  }),
 );
 
 app.get(
@@ -474,7 +475,7 @@ app.get(
 
     if (!product) return fail(res, 404, 'Product not found');
     res.json(product);
-  })
+  }),
 );
 
 app.post(
@@ -490,17 +491,12 @@ app.post(
     if (variant !== product.sku) return fail(res, 404, 'SKU not found');
 
     const row = req.user.cart.find(
-      (item) =>
-        String(item.product) === String(product._id) && item.sku === variant
+      (item) => String(item.product) === String(product._id) && item.sku === variant,
     );
 
     const nextQuantity = (row?.quantity || 0) + Number(quantity);
 
-    if (
-      !Number.isInteger(nextQuantity) ||
-      nextQuantity < 1 ||
-      nextQuantity > 99
-    ) {
+    if (!Number.isInteger(nextQuantity) || nextQuantity < 1 || nextQuantity > 99) {
       return fail(res, 400, 'Quantity must be between 1 and 99');
     }
 
@@ -521,7 +517,7 @@ app.post(
     await req.user.save();
     await req.user.populate('cart.product');
     res.json({ cart: req.user.cart });
-  })
+  }),
 );
 
 app.get(
@@ -530,16 +526,14 @@ app.get(
   asyncRoute(async (req, res) => {
     await req.user.populate('cart.product');
     res.json({ cart: req.user.cart });
-  })
+  }),
 );
 
 app.patch(
   '/api/cart/items/:productId',
   auth,
   asyncRoute(async (req, res) => {
-    const row = req.user.cart.find(
-      (item) => String(item.product) === req.params.productId
-    );
+    const row = req.user.cart.find((item) => String(item.product) === req.params.productId);
 
     if (!row) return fail(res, 404, 'Cart item not found');
 
@@ -564,7 +558,7 @@ app.patch(
     await req.user.save();
     await req.user.populate('cart.product');
     res.json({ cart: req.user.cart });
-  })
+  }),
 );
 
 app.delete(
@@ -575,7 +569,7 @@ app.delete(
     await req.user.save();
     await req.user.populate('cart.product');
     res.json({ cart: req.user.cart });
-  })
+  }),
 );
 
 const couponValue = (code, subtotal) => {
@@ -587,10 +581,7 @@ const couponValue = (code, subtotal) => {
   if (coupon === 'FLAT200' && subtotal >= 1500) return 200;
   if (coupon === 'WELCOME50' && subtotal >= 300) return 50;
 
-  throw Object.assign(
-    new Error('Coupon is invalid or minimum spend was not met'),
-    { status: 400 }
-  );
+  throw Object.assign(new Error('Coupon is invalid or minimum spend was not met'), { status: 400 });
 };
 
 app.post(
@@ -669,14 +660,13 @@ app.post(
               stock: { $gte: item.quantity },
             },
             { $inc: { stock: -item.quantity } },
-            { session: dbSession }
+            { session: dbSession },
           );
 
           if (!reserved.modifiedCount) {
-            throw Object.assign(
-              new Error(`Insufficient stock for ${product.name}`),
-              { status: 409 }
-            );
+            throw Object.assign(new Error(`Insufficient stock for ${product.name}`), {
+              status: 409,
+            });
           }
 
           lines.push({
@@ -716,7 +706,7 @@ app.post(
               ],
             },
           ],
-          { session: dbSession }
+          { session: dbSession },
         );
 
         freshUser.cart = [];
@@ -759,7 +749,7 @@ app.post(
       await releaseReservation(order._id, 'Gateway order creation failed');
       throw error;
     }
-  })
+  }),
 );
 
 async function releaseReservation(id, note) {
@@ -778,7 +768,7 @@ async function releaseReservation(id, note) {
         await Product.updateOne(
           { _id: item.product },
           { $inc: { stock: item.quantity } },
-          { session: dbSession }
+          { session: dbSession },
         );
       }
 
@@ -796,10 +786,8 @@ app.get(
   '/api/orders',
   auth,
   asyncRoute(async (req, res) => {
-    res.json(
-      await Order.find({ user: req.user._id }).sort({ createdAt: -1 })
-    );
-  })
+    res.json(await Order.find({ user: req.user._id }).sort({ createdAt: -1 }));
+  }),
 );
 
 app.get(
@@ -813,7 +801,7 @@ app.get(
 
     if (!order) return fail(res, 404, 'Order not found');
     res.json(order);
-  })
+  }),
 );
 
 app.patch(
@@ -835,17 +823,14 @@ app.patch(
         }
 
         if (order.status !== 'created') {
-          throw Object.assign(
-            new Error('Only unpaid orders can be cancelled'),
-            { status: 409 }
-          );
+          throw Object.assign(new Error('Only unpaid orders can be cancelled'), { status: 409 });
         }
 
         for (const item of order.items) {
           await Product.updateOne(
             { _id: item.product },
             { $inc: { stock: item.quantity } },
-            { session: dbSession }
+            { session: dbSession },
           );
         }
 
@@ -862,7 +847,7 @@ app.patch(
     }
 
     res.json(updatedOrder);
-  })
+  }),
 );
 
 app.post(
@@ -898,12 +883,12 @@ app.post(
     const paidOrder = await confirmPaidOrder(
       { _id: order._id, user: req.user._id },
       paymentId,
-      'Client signature verified; awaiting gateway webhook reconciliation'
+      'Client signature verified; awaiting gateway webhook reconciliation',
     );
 
     if (paidOrder) await sendOrderReceipt(paidOrder);
     res.json(paidOrder || (await Order.findById(order._id)));
-  })
+  }),
 );
 
 app.post(
@@ -913,10 +898,7 @@ app.post(
     if (!secret) return fail(res, 503, 'Payment webhook is not configured');
 
     const signature = req.get('x-razorpay-signature') || '';
-    const expected = crypto
-      .createHmac('sha256', secret)
-      .update(req.body)
-      .digest('hex');
+    const expected = crypto.createHmac('sha256', secret).update(req.body).digest('hex');
 
     const actualBuffer = Buffer.from(signature);
     const expectedBuffer = Buffer.from(expected);
@@ -944,9 +926,7 @@ app.post(
 
     if (body.event === 'refund.processed') {
       const refund = body.payload?.refund?.entity;
-      const order =
-        refund &&
-        (await Order.findOne({ providerPaymentId: refund.payment_id }));
+      const order = refund && (await Order.findOne({ providerPaymentId: refund.payment_id }));
 
       if (order && order.paymentStatus === 'paid') {
         order.status = 'refunded';
@@ -957,19 +937,15 @@ app.post(
         });
         await order.save();
       }
-    } else if (
-      body.event === 'payment.captured' ||
-      body.event === 'order.paid'
-    ) {
+    } else if (body.event === 'payment.captured' || body.event === 'order.paid') {
       const payment = body.payload?.payment?.entity;
-      const providerOrderId =
-        payment?.order_id || body.payload?.order?.entity?.id;
+      const providerOrderId = payment?.order_id || body.payload?.order?.entity?.id;
 
       if (providerOrderId) {
         const paidOrder = await confirmPaidOrder(
           { providerOrderId },
           payment?.id,
-          'Confirmed by signature-verified Razorpay webhook'
+          'Confirmed by signature-verified Razorpay webhook',
         );
         if (paidOrder) await sendOrderReceipt(paidOrder);
       }
@@ -983,15 +959,12 @@ app.post(
         }));
 
       if (order) {
-        await releaseReservation(
-          order._id,
-          'Payment failed; inventory released'
-        );
+        await releaseReservation(order._id, 'Payment failed; inventory released');
       }
     }
 
     res.json({ received: true });
-  })
+  }),
 );
 
 app.post(
@@ -1001,7 +974,7 @@ app.post(
   asyncRoute(async (req, res) => {
     const product = await Product.create(req.body);
     res.status(201).json(product);
-  })
+  }),
 );
 
 app.patch(
@@ -1009,15 +982,14 @@ app.patch(
   auth,
   admin,
   asyncRoute(async (req, res) => {
-    const product = await Product.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      { new: true, runValidators: true }
-    );
+    const product = await Product.findByIdAndUpdate(req.params.id, req.body, {
+      new: true,
+      runValidators: true,
+    });
 
     if (!product) return fail(res, 404, 'Product not found');
     res.json(product);
-  })
+  }),
 );
 
 app.delete(
@@ -1028,12 +1000,12 @@ app.delete(
     const product = await Product.findByIdAndUpdate(
       req.params.id,
       { active: false },
-      { new: true }
+      { new: true },
     );
 
     if (!product) return fail(res, 404, 'Product not found');
     res.json({ ok: true });
-  })
+  }),
 );
 
 app.get(
@@ -1041,13 +1013,8 @@ app.get(
   auth,
   admin,
   asyncRoute(async (req, res) => {
-    res.json(
-      await Order.find()
-        .populate('user', 'name email')
-        .sort({ createdAt: -1 })
-        .limit(200)
-    );
-  })
+    res.json(await Order.find().populate('user', 'name email').sort({ createdAt: -1 }).limit(200));
+  }),
 );
 
 app.post(
@@ -1084,7 +1051,7 @@ app.post(
     await order.save();
 
     res.status(202).json({ order, refund });
-  })
+  }),
 );
 
 app.patch(
@@ -1114,7 +1081,7 @@ app.patch(
     await order.save();
 
     res.json(order);
-  })
+  }),
 );
 
 app.get(
@@ -1122,9 +1089,7 @@ app.get(
   auth,
   admin,
   asyncRoute(async (req, res) => {
-    const from = new Date(
-      req.query.from || new Date(Date.now() - 30 * 864e5)
-    );
+    const from = new Date(req.query.from || new Date(Date.now() - 30 * 864e5));
     const to = new Date(req.query.to || Date.now());
     const match = {
       paymentStatus: 'paid',
@@ -1174,7 +1139,7 @@ app.get(
       },
       daily,
     });
-  })
+  }),
 );
 
 app.get(
@@ -1197,7 +1162,7 @@ app.get(
       page,
       pages: Math.ceil(total / 10),
     });
-  })
+  }),
 );
 
 app.post(
@@ -1250,7 +1215,7 @@ app.post(
     }
 
     res.status(201).json(review);
-  })
+  }),
 );
 
 app.get(
@@ -1259,7 +1224,7 @@ app.get(
   asyncRoute(async (req, res) => {
     await req.user.populate('wishlist');
     res.json(req.user.wishlist);
-  })
+  }),
 );
 
 app.put(
@@ -1273,18 +1238,14 @@ app.put(
 
     if (!productExists) return fail(res, 404, 'Product not found');
 
-    if (
-      !req.user.wishlist.some(
-        (product) => String(product) === req.params.productId
-      )
-    ) {
+    if (!req.user.wishlist.some((product) => String(product) === req.params.productId)) {
       req.user.wishlist.push(req.params.productId);
     }
 
     await req.user.save();
     await req.user.populate('wishlist');
     res.json(req.user.wishlist);
-  })
+  }),
 );
 
 app.delete(
@@ -1295,7 +1256,7 @@ app.delete(
     await req.user.save();
     await req.user.populate('wishlist');
     res.json(req.user.wishlist);
-  })
+  }),
 );
 
 app.get(
@@ -1311,35 +1272,26 @@ app.get(
     if (!order) return fail(res, 404, 'Paid order not found');
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="ShopNest-${order.id}.pdf"`
-    );
+    res.setHeader('Content-Disposition', `attachment; filename="ShopNest-${order.id}.pdf"`);
 
     const pdf = new PDFDocument({ margin: 48 });
     pdf.pipe(res);
 
-    pdf
-      .fontSize(24)
-      .text('ShopNest', { continued: true })
-      .fontSize(12)
-      .text('  TAX INVOICE');
+    pdf.fontSize(24).text('ShopNest', { continued: true }).fontSize(12).text('  TAX INVOICE');
 
     pdf
       .moveDown()
       .text(`Invoice / Order: ${order.id}`)
       .text(`Date: ${order.createdAt.toLocaleDateString('en-IN')}`)
       .text(`Customer: ${order.address.name}`)
-      .text(
-        `Delivery: ${order.address.line1}, ${order.address.city} ${order.address.pin}`
-      )
+      .text(`Delivery: ${order.address.line1}, ${order.address.city} ${order.address.pin}`)
       .moveDown();
 
     for (const item of order.items) {
       pdf.text(
         `${item.name}  × ${item.quantity}  @ ₹${item.unitPrice}  = ₹${
           item.quantity * item.unitPrice
-        }`
+        }`,
       );
     }
 
@@ -1353,7 +1305,7 @@ app.get(
       .text(`Total ₹${order.total}`);
 
     pdf.end();
-  })
+  }),
 );
 
 app.use(express.static(path.resolve(__dirname, '../../public')));
@@ -1365,12 +1317,11 @@ app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
 
   const status = error.status || (error.code === 11000 ? 409 : 500);
-  const message =
-    error.status
-      ? error.message
-      : error.code === 11000
-        ? 'Duplicate value'
-        : 'Internal server error';
+  const message = error.status
+    ? error.message
+    : error.code === 11000
+      ? 'Duplicate value'
+      : 'Internal server error';
 
   res.status(status).json({ error: message });
 });
