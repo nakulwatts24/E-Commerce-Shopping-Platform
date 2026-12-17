@@ -6,7 +6,7 @@ ShopNest is a full-stack e-commerce demo built with a vanilla JavaScript storefr
 
 **Admin console:** [Open ShopNest Admin](https://e-commerce-shopping-platform-public.vercel.app/admin.html)
 
-> The backend uses MongoDB Atlas in production. Razorpay, Google sign-in, email, and SMS need their own credentials; payment and notifications can be left unconfigured for local development.
+> The backend uses MongoDB Atlas. Google sign-in and Razorpay require their own credentials.
 
 ## Features
 
@@ -17,14 +17,13 @@ ShopNest is a full-stack e-commerce demo built with a vanilla JavaScript storefr
 - Pay with Razorpay test mode; the server verifies payment before confirming an order
 - Track orders, request cancellations, and download invoices
 - Manage products, inventory, orders, and sales from the admin console
-- Send optional order confirmation emails and SMS after verified payment
 
 ## Tech stack
 
 - **Storefront:** HTML, CSS, and JavaScript, hosted on Vercel
 - **API:** Node.js, Express, and Mongoose, hosted on Render
-- **Database:** MongoDB replica set locally; MongoDB Atlas in production
-- **Integrations:** Google Identity Services, Razorpay, SMTP, and Twilio
+- **Database:** MongoDB Atlas
+- **Integrations:** Google Identity Services and Razorpay
 
 ## Run locally
 
@@ -71,8 +70,6 @@ The template is [server/.env.example](server/.env.example). Keep real credential
 | `GOOGLE_CLIENT_ID` | Google OAuth Web client ID used by the API to verify sign-in tokens. |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay test or live API credentials. Keep the secret on the server. |
 | `RAZORPAY_WEBHOOK_SECRET` | Secret used to verify Razorpay webhook signatures. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Optional SMTP settings for order confirmation emails. |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Optional Twilio settings for order confirmation SMS. |
 
 ## Google sign-in
 
@@ -83,7 +80,7 @@ The template is [server/.env.example](server/.env.example). Keep real credential
 
 This project uses Google Identity Services to return an ID token to the storefront. The API verifies the token with the Web client ID. A Google client secret is not used in this flow.
 
-## Payments and notifications
+## Payments
 
 Without Razorpay credentials, checkout uses the project's demo payment flow. To test Razorpay, add the Razorpay test key ID and secret to the backend environment and restart or redeploy the API. Set up a webhook pointing to:
 
@@ -92,8 +89,6 @@ https://YOUR-RENDER-SERVICE.onrender.com/api/payments/webhook
 ```
 
 Use the webhook secret from Razorpay in `RAZORPAY_WEBHOOK_SECRET`. Payment success is confirmed by the verified server-side payment flow or webhook, not by the browser redirect alone. Test with Razorpay test credentials before using live keys.
-
-Order confirmation email and SMS are optional. Configure SMTP and/or Twilio credentials in the backend environment. Notifications are sent after payment is verified. A Twilio trial account may require the recipient number to be verified first.
 
 ## Deploy
 
@@ -110,7 +105,7 @@ Create a Render Blueprint from this repository using [render.yaml](render.yaml),
 - Start command: `npm start`
 - Health check path: `/api/health`
 
-Add `MONGODB_URI`, `GOOGLE_CLIENT_ID`, `CORS_ORIGINS`, and the `ADMIN_*` values in the Render service environment. Add Razorpay, SMTP, or Twilio variables if those integrations are enabled. Set `CORS_ORIGINS` to your exact Vercel origin. Generate the production JWT secrets in Render, and keep them different from local values.
+Add `MONGODB_URI`, `GOOGLE_CLIENT_ID`, `CORS_ORIGINS`, and the `ADMIN_*` values in the Render service environment. Add Razorpay variables if payment integration is enabled. Set `CORS_ORIGINS` to your exact Vercel origin. Generate the production JWT secrets in Render, and keep them different from local values.
 
 After the API is live, seed the Atlas database from the Render service shell:
 
@@ -150,7 +145,7 @@ server/
   src/database.js     MongoDB connection
   scripts/seed.js     Product and administrator seed script
   catalog-data.js     Seed catalogue data
-  docker-compose.yml  Local MongoDB replica set
+  docker-compose.yml  Local database configuration
 ```
 
 ## License
