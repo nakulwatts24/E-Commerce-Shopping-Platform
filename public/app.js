@@ -65,20 +65,23 @@ function card(p) {
 }
 
 function tw(id) {
-  wl = wl.includes(id) ? wl.filter((x) => x != id) : [...wl, id];
+  const added = !wl.includes(id);
+  wl = added ? [...wl, id] : wl.filter((x) => x != id);
   sv('sn_wl', wl);
-  toast(wl.includes(id) ? 'Added to wishlist' : 'Removed from wishlist');
-  rf();
+  toast(added ? 'Added to wishlist' : 'Removed from wishlist');
+  if (added) routeToWishlist();
+  else rf();
 }
 
 function ac(id, n = 1) {
   const p = pid(id);
+  if (!p) return toast('This product is unavailable');
   const q = (cart[id] || 0) + n;
   if (q > p.stock) return toast('Only ' + p.stock + ' in stock');
   cart[id] = q;
   sv('sn_cart', cart);
   toast('Added to cart');
-  rf();
+  routeToCart();
 }
 
 function sq(id, d) {
@@ -363,6 +366,21 @@ function initGoogleSignInButton() {
         'Google sign-in did not load. Check your internet connection and allow accounts.google.com in your browser.';
   };
   waitForGoogle();
+  // Render Free services can be asleep. Wake the API before offering Google
+  // sign-in so the first credential callback does not race the cold start.
+  const backendReady = fetch(`${API_BASE}/api/health`, {
+    mode: 'no-cors',
+    cache: 'no-store',
+  }).catch(() => null);
+  const waitForBackend = async () => {
+    await backendReady;
+    if (!container.isConnected) return;
+    container.hidden = false;
+    if (container.dataset.googleRendered === 'true' && notice) notice.textContent = '';
+  };
+  container.hidden = true;
+  if (notice) notice.textContent = 'Connecting securely to ShopNest…';
+  waitForBackend();
 }
 async function googleCredential(response) {
   try {
@@ -371,9 +389,14 @@ async function googleCredential(response) {
       body: JSON.stringify({ credential: response.credential }),
     });
     saveSession(result);
-    await syncApiCart();
     toast('Signed in with Google');
-    location.hash = '#/cart';
+    location.hash = '#/';
+    try {
+      await syncApiCart();
+      hdr();
+    } catch (error) {
+      console.warn('Signed in, but cart sync could not finish:', error);
+    }
   } catch (error) {
     const message = $('#authMsg');
     if (message) message.textContent = error.message;
@@ -414,9 +437,14 @@ async function signIn(e) {
       body: JSON.stringify(Object.fromEntries(new FormData(e.target))),
     });
     saveSession(x);
-    await syncApiCart();
     toast('Signed in');
-    location.hash = '#/cart';
+    location.hash = '#/';
+    try {
+      await syncApiCart();
+      hdr();
+    } catch (error) {
+      console.warn('Signed in, but cart sync could not finish:', error);
+    }
   } catch (x) {
     $('#authMsg').textContent = x.message;
   }
@@ -429,9 +457,14 @@ async function signUp(e) {
       body: JSON.stringify(Object.fromEntries(new FormData(e.target))),
     });
     saveSession(x);
-    await syncApiCart();
     toast('Account created');
-    location.hash = '#/cart';
+    location.hash = '#/';
+    try {
+      await syncApiCart();
+      hdr();
+    } catch (error) {
+      console.warn('Account created, but cart sync could not finish:', error);
+    }
   } catch (x) {
     $('#authMsg').textContent = x.message;
   }
@@ -661,6 +694,11 @@ function cx(id) {
 function routeToCart() {
   location.hash = '#/cart';
   if (cur === 'cart') route();
+}
+
+function routeToWishlist() {
+  location.hash = '#/wishlist';
+  if (cur === 'wishlist') route();
 }
 
 function route() {
