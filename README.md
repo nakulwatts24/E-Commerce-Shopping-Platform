@@ -30,7 +30,8 @@ ShopNest is a full-stack e-commerce demo built with a vanilla JavaScript storefr
 ### Requirements
 
 - Node.js 20.19 or later
-- Docker Desktop
+
+
 
 ### Start MongoDB and the API
 
